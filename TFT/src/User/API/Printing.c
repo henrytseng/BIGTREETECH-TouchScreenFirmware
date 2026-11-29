@@ -93,6 +93,10 @@ static void abortAndTerminate(void)
   }
 }
 
+// if the mainboard never acks the abort (e.g. "//action:cancel" is not implemented/enabled in the
+// connected firmware), give up waiting after this long so the UI is never stuck on the busy popup
+#define WAIT_FOR_ABORT_TIMEOUT 10000  // 10 s
+
 static void waitForAbort(void)
 {
   // M108 is sent to Marlin because consecutive blocking operations such as heating bed/extruder may defer processing of other gcodes.
@@ -103,12 +107,13 @@ static void waitForAbort(void)
 
   uint16_t rIndex_old = -1;  // out of band value -1 will guarantee the beginning of M108 transmission loop
   uint16_t rIndex;
+  uint32_t waitStartTime = OS_GetTimeMs();
 
   popupSplash(DIALOG_TYPE_INFO, LABEL_SCREEN_INFO, LABEL_BUSY);
   loopPopup();  // trigger the immediate draw of the above popup
 
   // send M108 with a minimum interval of 10ms (to avoid unknown command error messages) if a reply has been also received
-  TASK_LOOP_WHILE(!infoPrinting.aborted,
+  TASK_LOOP_WHILE(!infoPrinting.aborted && OS_GetTimeMs() - waitStartTime < WAIT_FOR_ABORT_TIMEOUT,
                   if (OS_GetTimeMs() - Serial_GetTimestampTX(SERIAL_PORT) >= 10 &&
                       (rIndex = Serial_GetReadingIndexRX(SERIAL_PORT)) != rIndex_old)
                   {
@@ -116,6 +121,9 @@ static void waitForAbort(void)
                     rIndex_old = rIndex;
                   }
                  );
+
+  // force the abort if the mainboard never acknowledged it, so the UI is never stuck waiting forever
+  infoPrinting.aborted = true;
 
   // remove any enqueued command that could come from TFT media or a supplementary serial port
   // (if printing from TFT media or remote host) during the loop above

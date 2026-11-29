@@ -4,9 +4,18 @@
 
 REQUEST_COMMAND_INFO requestCommandInfo = {0};
 
+// if the mainboard never sends the expected stop/error magic (e.g. a reply is lost or garbled on the
+// serial link), give up waiting after this long so the UI is never stuck (e.g. on the file list "Loading..." screen)
+#define WAIT_FOR_RESPONSE_TIMEOUT 10000  // 10 s
+
 static void waitForResponse(void)
 {
-  TASK_LOOP_WHILE(!requestCommandInfo.done);
+  uint32_t waitStartTime = OS_GetTimeMs();
+
+  TASK_LOOP_WHILE(!requestCommandInfo.done && OS_GetTimeMs() - waitStartTime < WAIT_FOR_RESPONSE_TIMEOUT);
+
+  if (!requestCommandInfo.done)  // if still not done, the expected response never arrived in time
+    abortRequestCommandInfo();
 }
 
 bool requestCommandInfoIsRunning(void)
